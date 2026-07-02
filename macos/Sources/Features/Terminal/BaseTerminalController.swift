@@ -1549,12 +1549,19 @@ extension BaseTerminalController {
     /// bell state changes.
     private func setupBellNotificationPublisher() {
         bellStateCancellable = surfaceValuesPublisher(valueKeyPath: \.bell, publisherKeyPath: \.$bell)
-            .map { $0.values.contains(true) }
+            .map { $0.values.lazy.filter { $0 }.count }
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] hasBell in
+            .sink { [weak self] bellCount in
                 guard let self else { return }
+                let hasBell = bellCount > 0
                 bell = hasBell
+
+                // Show the per-tab bell count badge. Gated on the `attention` bell
+                // feature to stay consistent with the dock badge (see AppDelegate).
+                (window as? TerminalWindow)?.bellCount =
+                    ghostty.config.bellFeatures.contains(.attention) ? bellCount : 0
+
                 NotificationCenter.default.post(
                     name: .terminalWindowBellDidChangeNotification,
                     object: self,

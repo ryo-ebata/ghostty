@@ -31,6 +31,20 @@ class TerminalWindow: NSWindow {
         return view
     }()
 
+    /// Visual indicator shown in the tab accessory view when this window (tab)
+    /// has active bells. Shows the number of surfaces (splits) currently ringing
+    /// so users can spot which background tab needs attention and how many splits.
+    private lazy var bellIndicator: NSHostingView<BellIndicatorView> = {
+        let view = NSHostingView(rootView: BellIndicatorView(count: bellCount))
+        view.translatesAutoresizingMaskIntoConstraints = false
+        // Start collapsed. NSStackView excludes hidden arranged subviews from
+        // layout, so we toggle visibility via `isHidden` rather than returning
+        // an empty SwiftUI view (a zero-sized hosting view makes the tab
+        // accessory reserve no space and never grow when the badge appears).
+        view.isHidden = true
+        return view
+    }()
+
     /// The configuration derived from the Ghostty config so we don't need to rely on references.
     private(set) var derivedConfig: DerivedConfig = .init()
 
@@ -65,6 +79,22 @@ class TerminalWindow: NSWindow {
             guard tabColor != oldValue else { return }
             tabColorIndicator.rootView = TabColorIndicatorView(tabColor: tabColor)
             invalidateRestorableState()
+        }
+    }
+
+    /// The number of surfaces (splits) in this window (tab) that currently have
+    /// an active bell. Drives the tab accessory bell badge. Driven by the
+    /// controller's aggregate bell state so it reflects any surface in the tab,
+    /// even when unfocused.
+    var bellCount: Int = 0 {
+        didSet {
+            guard bellCount != oldValue else { return }
+            // Collapse/expand via `isHidden` so NSStackView relayouts the tab
+            // accessory. Only refresh the rendered count when visible.
+            bellIndicator.isHidden = bellCount == 0
+            if bellCount > 0 {
+                bellIndicator.rootView = BellIndicatorView(count: bellCount)
+            }
         }
     }
 
@@ -165,6 +195,7 @@ class TerminalWindow: NSWindow {
         stackView.setHuggingPriority(.defaultHigh, for: .horizontal)
         stackView.spacing = 4
         stackView.alignment = .centerY
+        stackView.addArrangedSubview(bellIndicator)
         stackView.addArrangedSubview(tabColorIndicator)
         stackView.addArrangedSubview(keyEquivalentLabel)
         stackView.addArrangedSubview(resetZoomTabButton)
@@ -696,6 +727,28 @@ private struct TabColorIndicatorView: View {
                 .frame(width: 6, height: 6)
                 .hidden()
         }
+    }
+}
+
+/// A notification-style badge displayed in the tab accessory view showing the
+/// number of surfaces (splits) in the tab that have an active bell. When the
+/// count is zero, the badge is hidden.
+private struct BellIndicatorView: View {
+    /// The number of surfaces currently ringing the bell in this tab.
+    let count: Int
+
+    var body: some View {
+        // Always render at a stable size so the hosting view has a non-zero
+        // intrinsic size; visibility is controlled by the stack view via
+        // `isHidden` on the hosting view (see TerminalWindow.bellCount).
+        Text("\(count)")
+            .font(.system(size: 9, weight: .bold))
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 14, minHeight: 14)
+            .background(Capsule().fill(Color(nsColor: .systemRed)))
+            .accessibilityLabel("\(count) bell notifications")
     }
 }
 
